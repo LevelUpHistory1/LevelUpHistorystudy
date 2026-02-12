@@ -44,7 +44,6 @@
     .brand h1{margin:0;font-size:26px;letter-spacing:.2px}
     .brand p{margin:6px 0 0;color:var(--muted);font-size:13px;line-height:1.35;max-width:780px}
 
-    /* tabs: always in one row on most screens; wraps only if extremely narrow */
     .tabs{
       display:flex;gap:10px;align-items:center;flex-wrap:nowrap;
       background:rgba(255,255,255,.82);
@@ -154,7 +153,6 @@
     textarea{min-height:110px;resize:vertical;font-family:var(--sans)}
     .hr{height:1px;background:var(--line);margin:14px 0}
 
-    /* progress */
     .split{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
     .mini{font-size:12px;color:var(--muted)}
     .progress{
@@ -247,7 +245,7 @@
       background: rgba(255,255,255,.96);
       border-radius:16px;
       padding:14px;
-      min-height: 140px;
+      min-height: 150px;
       white-space: pre-wrap;
       line-height:1.45;
     }
@@ -270,10 +268,9 @@
     <header>
       <div class="brand">
         <h1>History Level Up</h1>
-        <p>Study with flip flashcards, a practice test (up to 53), and the <strong>Questions</strong> game (vague → obvious hints). Everything saves in your browser.</p>
+        <p>Flashcards + Practice Test (up to 53) + <strong>Questions</strong> (vague clue → clearer clue). Saves in your browser.</p>
       </div>
 
-      <!-- TOP TABS (in the exact order you want) -->
       <div class="tabs" role="tablist" aria-label="Modes">
         <button class="tab active" data-view="flashcards" role="tab" aria-selected="true">Flashcards</button>
         <button class="tab" data-view="test" role="tab" aria-selected="false">Practice Test</button>
@@ -283,7 +280,6 @@
     </header>
 
     <div class="grid">
-      <!-- MAIN -->
       <section class="card">
         <div class="head">
           <div>
@@ -378,11 +374,10 @@
             </div>
           </div>
 
-          <!-- QUESTIONS GAME -->
+          <!-- QUESTIONS GAME (ALL TERMS, NOT FILTERED) -->
           <div id="view-questions" class="hide">
             <div class="row" style="margin-bottom:10px">
               <span class="pill" id="qBadge">Item 0 / 0</span>
-              <span class="pill" id="qCat">Category: —</span>
               <span class="pill" id="hintStep">Hint 1 of 4</span>
             </div>
 
@@ -393,6 +388,7 @@
                 <button class="btn" id="nextHintBtn">Next Hint</button>
                 <button class="btn secondary" id="revealBtn">Reveal Answer</button>
                 <button class="btn secondary" id="nextItemBtn">Next Item →</button>
+                <button class="btn secondary" id="shuffleQBtn">Shuffle</button>
                 <button class="btn danger" id="resetQBtn">Reset</button>
               </div>
 
@@ -467,12 +463,12 @@
         </div>
       </section>
 
-      <!-- SIDEBAR SETTINGS -->
+      <!-- SIDEBAR SETTINGS (affects flashcards/test; Questions uses ALL) -->
       <aside class="card">
         <div class="head">
           <div>
             <h2>Study Settings</h2>
-            <div class="sub">These filters affect Flashcards, Test, and Questions.</div>
+            <div class="sub">These affect Flashcards + Practice Test.</div>
           </div>
         </div>
         <div class="body">
@@ -509,7 +505,7 @@
           </div>
 
           <div class="hr"></div>
-          <div class="mini">Tip: Use Export/Import to move your deck to another computer.</div>
+          <div class="mini">Tip: Export/Import moves your deck to another computer.</div>
         </div>
       </aside>
     </div>
@@ -551,7 +547,7 @@
       { category:"Ancient History", term:"Peloponnesian War", definition:"A long conflict between Athens and Sparta fought from 431 to 404 BCE in ancient Greece." },
       { category:"World Religions", term:"Buddhism", definition:"A major world religion founded by Siddhartha Gautama (the Buddha) that teaches the path to enlightenment through ethical living and meditation." },
 
-      /* a few explicit facts so TF has a pool */
+      /* TF fact pool */
       { category:"African History", term:"FACT: Johannesburg gold discovery", definition:"The discovery of gold in the Witwatersrand Basin in South Africa sparked the growth of Johannesburg.", fact:true },
       { category:"Asian History", term:"FACT: Hammurabi code", definition:"While ruling Babylonia, Hammurabi established an early and highly complete written legal code.", fact:true },
       { category:"European History", term:"FACT: Battle of the Bulge", definition:"During World War II, the final major German offensive in the West occurred at the Battle of the Bulge, fought mostly in Belgium and Luxembourg in December 1944.", fact:true },
@@ -561,27 +557,29 @@
     /*****************
      * STORAGE + STATE
      *****************/
-    const STORAGE_KEY = "hlu_deck_v3";
-    const PROGRESS_KEY = "hlu_known_v3";
+    const STORAGE_KEY = "hlu_deck_v4";
+    const PROGRESS_KEY = "hlu_known_v4";
 
     let cards = [];
     let knownSet = new Set();
 
+    // Flashcards/Test use filters
     let studyCategory = "all";
     let studyScope = "all"; // all/known/unknown
     let filteredIndexes = [];
 
-    // flashcards
+    // Flashcards
     let currentPos = 0;
     let showingBack = false;
 
-    // test
+    // Test
     let testQuestions = [];
     let testGraded = false;
 
-    // questions game
-    let qPos = 0;
-    let qHintIndex = 0;
+    // Questions game uses ALL cards (independent order)
+    let qOrder = [];      // array of card indices
+    let qPos = 0;         // index inside qOrder
+    let qHintIndex = 0;   // 0..3
     let qRevealed = false;
 
     const $ = (id) => document.getElementById(id);
@@ -622,16 +620,11 @@
         .map(x => x.idx);
 
       currentPos = filteredIndexes.length ? clamp(currentPos, 0, filteredIndexes.length - 1) : 0;
-      qPos       = filteredIndexes.length ? clamp(qPos, 0, filteredIndexes.length - 1) : 0;
     }
 
     function currentCard(){
       if(filteredIndexes.length === 0) return null;
       return cards[ filteredIndexes[currentPos] ];
-    }
-    function currentQCard(){
-      if(filteredIndexes.length === 0) return null;
-      return cards[ filteredIndexes[qPos] ];
     }
 
     function updateBadges(){
@@ -665,8 +658,8 @@
         renderTestShell();
       } else if(view === "questions"){
         $("mainTitle").textContent = "Questions";
-        $("mainSub").textContent = "Start vague, get less vague each hint. Reveal anytime.";
-        renderQuestionsGame(true);
+        $("mainSub").textContent = "Vague clue → clearer clue. Reveal anytime.";
+        renderQuestions(true);
       } else {
         $("mainTitle").textContent = "Manage Cards";
         $("mainSub").textContent = "Search, filter, add/edit, export/import.";
@@ -750,9 +743,7 @@
         [filteredIndexes[i], filteredIndexes[j]] = [filteredIndexes[j], filteredIndexes[i]];
       }
       currentPos = 0;
-      qPos = 0;
       renderFlashcard();
-      renderQuestionsGame(true);
     }
 
     /***************
@@ -935,7 +926,7 @@
     }
 
     /***********************
-     * QUESTIONS GAME (VAGUE → OBVIOUS)
+     * QUESTIONS GAME (ALL TERMS) — clue-style hints
      ***********************/
     const STOPWORDS = new Set([
       "a","an","the","and","or","but","so","to","of","in","on","for","with","by","from","during","into","over",
@@ -947,7 +938,7 @@
     function escapeRegExp(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
     function generalizeYears(text){
-      // 1812 -> 1810s, 1969 -> 1960s (avoids the obvious giveaway)
+      // 1812 -> 1810s (avoid title-like giveaways)
       return text.replace(/\b(1[0-9]{3}|20[0-9]{2})\b/g, (m) => {
         const year = parseInt(m, 10);
         const decade = Math.floor(year / 10) * 10;
@@ -957,16 +948,11 @@
 
     function redactTerm(def, term){
       let out = def;
-
-      // redact full term
       out = out.replace(new RegExp(escapeRegExp(term), "gi"), "____");
-
-      // redact meaningful words inside term (length>=4)
       const words = term.split(/[\s–—-]+/).map(w => w.trim()).filter(w => w.length >= 4);
       for(const w of words){
         out = out.replace(new RegExp(`\\b${escapeRegExp(w)}\\b`, "gi"), "____");
       }
-
       return out;
     }
 
@@ -983,7 +969,7 @@
       return "topic";
     }
 
-    function pickKeywords(text, limit=6){
+    function pickKeywords(text, limit=8){
       const words = text
         .replace(/[“”"’']/g,"")
         .replace(/[^a-zA-Z0-9\s-]/g," ")
@@ -992,7 +978,6 @@
         .filter(w => w.length >= 4)
         .filter(w => !STOPWORDS.has(w.toLowerCase()));
 
-      // keep unique
       const seen = new Set();
       const out = [];
       for(const w of words){
@@ -1005,57 +990,114 @@
       return out;
     }
 
+    function splitClues(text){
+      // split definition into clue-like chunks
+      const parts = text
+        .replace(/\s+/g," ")
+        .split(/[.;–—]/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      // also split by commas into smaller ideas
+      const more = [];
+      for(const p of parts){
+        const commaParts = p.split(",").map(s => s.trim()).filter(Boolean);
+        if(commaParts.length > 1) more.push(...commaParts);
+        else more.push(p);
+      }
+
+      // unique-ish
+      const seen = new Set();
+      const out = [];
+      for(const p of more){
+        const key = p.toLowerCase();
+        if(seen.has(key)) continue;
+        seen.add(key);
+        out.push(p);
+      }
+      return out;
+    }
+
+    function typeStarter(type){
+      if(type === "person") return "This is a person who";
+      if(type === "event") return "This is an event where";
+      if(type === "place") return "This is a place that";
+      if(type === "work") return "This is a work that";
+      if(type === "concept") return "This is an idea/policy that";
+      return "This is something that";
+    }
+
     function buildHints(card){
       const type = guessType(card);
-      const cat  = card.category;
+      const starter = typeStarter(type);
 
-      // safe text: remove term + soften years
       const safe = generalizeYears(redactTerm(card.definition, card.term));
+      const chunks = splitClues(safe);
+      const kws = pickKeywords(safe, 10);
 
-      // Hint 1: very vague
-      const h1 = `This is a ${type} from: ${cat}.`;
+      // choose "less obvious" first: later chunks tend to be more specific; we mix it
+      const c1 = chunks[ Math.min(1, chunks.length-1) ] || safe;
+      const c2 = chunks[ Math.min(2, chunks.length-1) ] || safe;
+      const c3 = chunks[0] || safe;
 
-      // Hint 2: key clue words (but still vague)
-      const kw = pickKeywords(safe, 6);
-      const h2 = kw.length
-        ? `Clue words: ${kw.slice(0,4).join(", ")}.\nThink: who/where/what is involved?`
-        : `Clue words: focus on the main idea + who/where it involves.`;
+      // Hint 1: type + an interesting smaller chunk (not category)
+      const h1 = `${starter} ${c1.toLowerCase().startsWith("a ") || c1.toLowerCase().startsWith("an ") ? c1 : c1}.`;
 
-      // Hint 3: shortened first sentence (still redacted)
-      const first = safe.split(".")[0].trim();
-      const h3 = `More specific:\n${first.length > 160 ? first.slice(0,160).trim()+"…" : first}`;
+      // Hint 2: another chunk + a couple keyword anchors
+      const kw2 = kws.slice(0,3).join(", ");
+      const h2 = `${starter} ${c2}.` + (kw2 ? `\nClue words: ${kw2}.` : "");
 
-      // Hint 4: almost obvious, but still no exact term + no exact years
-      let h4text = safe.trim();
-      if(h4text.length > 240) h4text = h4text.slice(0,240).trim()+"…";
-      const h4 = `Almost obvious:\n${h4text}`;
+      // Hint 3: the “main idea” chunk (usually first chunk) but still redacted/softened
+      const h3 = `${starter} ${c3}.`;
+
+      // Hint 4: very clear, but still no term + softened years
+      let h4body = safe.trim();
+      if(h4body.length > 260) h4body = h4body.slice(0,260).trim() + "…";
+      const h4 = `${starter} ${h4body}`;
 
       return [h1, h2, h3, h4];
     }
 
-    function renderQuestionsGame(reset=false){
-      computeFiltered();
-      const total = filteredIndexes.length;
-      const c = currentQCard();
+    function initQOrder(){
+      qOrder = cards.map((_, idx) => idx); // ALL terms
+      qPos = 0;
+      qHintIndex = 0;
+      qRevealed = false;
+    }
 
+    function shuffleArray(arr){
+      for(let i = arr.length - 1; i > 0; i--){
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+    }
+
+    function currentQCard(){
+      if(qOrder.length === 0) return null;
+      return cards[qOrder[qPos]];
+    }
+
+    function renderQuestions(reset=false){
       if(reset){
         qHintIndex = 0;
         qRevealed = false;
         $("answerBox").style.display = "none";
       }
 
+      const total = qOrder.length;
+      const c = currentQCard();
+
       if(!c){
         $("qBadge").textContent = "Item 0 / 0";
-        $("qCat").textContent = "Category: —";
         $("hintStep").textContent = "Hint 1 of 4";
-        $("hintBox").textContent = "No cards match your Study Settings.";
+        $("hintBox").textContent = "No cards in deck.";
         $("answerBox").style.display = "none";
         return;
       }
 
       const hints = buildHints(c);
+
       $("qBadge").textContent = `Item ${qPos + 1} / ${total}`;
-      $("qCat").textContent = `Category: ${c.category}`;
       $("hintStep").textContent = `Hint ${qHintIndex + 1} of 4`;
       $("hintBox").textContent = hints[qHintIndex];
 
@@ -1069,9 +1111,9 @@
     }
 
     function nextHint(){
-      if(filteredIndexes.length === 0) return;
+      if(qOrder.length === 0) return;
       qHintIndex = Math.min(3, qHintIndex + 1);
-      renderQuestionsGame(false);
+      renderQuestions(false);
     }
 
     function revealAnswer(){
@@ -1084,18 +1126,27 @@
     }
 
     function nextItem(){
-      if(filteredIndexes.length === 0) return;
-      qPos = (qPos + 1) % filteredIndexes.length;
+      if(qOrder.length === 0) return;
+      qPos = (qPos + 1) % qOrder.length;
       qHintIndex = 0;
       qRevealed = false;
-      renderQuestionsGame(true);
+      renderQuestions(true);
     }
 
     function resetQuestions(){
       qPos = 0;
       qHintIndex = 0;
       qRevealed = false;
-      renderQuestionsGame(true);
+      renderQuestions(true);
+    }
+
+    function shuffleQuestions(){
+      if(qOrder.length <= 1) return;
+      shuffleArray(qOrder);
+      qPos = 0;
+      qHintIndex = 0;
+      qRevealed = false;
+      renderQuestions(true);
     }
 
     /*****************
@@ -1149,7 +1200,7 @@
         return;
       }
 
-      items.slice(0,120).forEach(({c, idx}) => {
+      items.slice(0,120).forEach(({c}) => {
         const box = document.createElement("div");
         box.className = "q";
 
@@ -1161,47 +1212,10 @@
         prompt.className = "prompt";
         prompt.innerHTML = `<strong>${escapeHtml(c.term)}</strong><div class="mini" style="margin-top:6px;white-space:pre-wrap">${escapeHtml(c.definition)}</div>`;
 
-        const actions = document.createElement("div");
-        actions.className = "row";
-        actions.style.marginTop = "10px";
-        actions.innerHTML = `
-          <button class="btn secondary small">Study This</button>
-          <button class="btn secondary small">${isKnown(c) ? "Mark Unknown" : "Mark Known"}</button>
-        `;
-
-        actions.children[0].addEventListener("click", () => {
-          studyCategory = c.category;
-          $("studyCategory").value = studyCategory;
-          studyScope = "all";
-          $("studyScope").value = studyScope;
-
-          computeFiltered();
-          const pos = filteredIndexes.indexOf(idx);
-          currentPos = pos >= 0 ? pos : 0;
-          qPos = pos >= 0 ? pos : 0;
-
-          setView("flashcards");
-        });
-
-        actions.children[1].addEventListener("click", () => {
-          setKnown(c, !isKnown(c));
-          renderManage();
-          renderFlashcard();
-          renderQuestionsGame(false);
-        });
-
         box.appendChild(meta);
         box.appendChild(prompt);
-        box.appendChild(actions);
         list.appendChild(box);
       });
-
-      if(items.length > 120){
-        const more = document.createElement("div");
-        more.className = "footer-note";
-        more.textContent = `Showing first 120 of ${items.length}. Use search/filter to narrow.`;
-        list.appendChild(more);
-      }
     }
 
     function clearForm(){
@@ -1231,9 +1245,15 @@
       }
 
       saveDeck();
+      populateCategorySelects();
+      computeFiltered();
       renderManage();
       renderFlashcard();
-      renderQuestionsGame(true);
+
+      // Questions uses ALL terms, so rebuild order to include new/updated
+      initQOrder();
+      renderQuestions(true);
+
       clearForm();
     }
 
@@ -1248,14 +1268,19 @@
       cards.splice(idx, 1);
 
       saveDeck(); saveProgress();
+      populateCategorySelects();
+      computeFiltered();
       renderManage();
       renderFlashcard();
-      renderQuestionsGame(true);
+
+      initQOrder();
+      renderQuestions(true);
+
       clearForm();
     }
 
     function exportJSON(){
-      const payload = { version:3, exportedAt:new Date().toISOString(), cards, knownKeys:Array.from(knownSet) };
+      const payload = { version:4, exportedAt:new Date().toISOString(), cards, knownKeys:Array.from(knownSet) };
       const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1274,10 +1299,15 @@
           cards = data.cards;
           knownSet = new Set(Array.isArray(data.knownKeys) ? data.knownKeys : []);
           saveDeck(); saveProgress();
+
           populateCategorySelects();
+          computeFiltered();
           renderManage();
           renderFlashcard();
-          renderQuestionsGame(true);
+
+          initQOrder();
+          renderQuestions(true);
+
           alert("Imported successfully!");
         } catch(e){
           alert("Import failed: " + e.message);
@@ -1290,12 +1320,11 @@
      * EVENTS
      ************/
     function bindEvents(){
-      // tabs
       document.querySelectorAll(".tab").forEach(btn => {
         btn.addEventListener("click", () => setView(btn.dataset.view));
       });
 
-      // flashcards
+      // Flashcards
       $("flipBtn").addEventListener("click", () => flipCard());
       $("fcStage").addEventListener("click", () => flipCard());
       $("prevBtn").addEventListener("click", prevCard);
@@ -1308,7 +1337,6 @@
         setKnown(c, e.target.checked);
         renderFlashcard();
         renderManage();
-        renderQuestionsGame(false);
       });
 
       $("resetProgressBtn").addEventListener("click", () => {
@@ -1317,23 +1345,21 @@
           saveProgress();
           renderFlashcard();
           renderManage();
-          renderQuestionsGame(true);
         }
       });
 
-      // sidebar
+      // Sidebar filters
       $("studyCategory").addEventListener("change", (e) => {
         studyCategory = e.target.value;
-        currentPos = 0; qPos = 0;
+        currentPos = 0;
         renderFlashcard();
-        renderQuestionsGame(true);
       });
       $("studyScope").addEventListener("change", (e) => {
         studyScope = e.target.value;
-        currentPos = 0; qPos = 0;
+        currentPos = 0;
         renderFlashcard();
-        renderQuestionsGame(true);
       });
+
       $("jumpRandomBtn").addEventListener("click", () => {
         computeFiltered();
         if(filteredIndexes.length === 0) return;
@@ -1342,24 +1368,27 @@
       });
       $("showAnswerBtn").addEventListener("click", () => flipCard(true));
 
-      // test
+      // Test
       $("startTestBtn").addEventListener("click", startTest);
       $("newSetBtn").addEventListener("click", startTest);
       $("gradeTestBtn").addEventListener("click", gradeTest);
 
-      // questions game
+      // Questions game
       $("nextHintBtn").addEventListener("click", nextHint);
       $("revealBtn").addEventListener("click", revealAnswer);
       $("nextItemBtn").addEventListener("click", nextItem);
+      $("shuffleQBtn").addEventListener("click", shuffleQuestions);
       $("resetQBtn").addEventListener("click", resetQuestions);
 
-      // manage
+      // Manage
       $("searchInput").addEventListener("input", renderManage);
       $("categoryFilter").addEventListener("change", renderManage);
       $("knownFilter").addEventListener("change", renderManage);
+
       $("saveCardBtn").addEventListener("click", saveCardFromForm);
       $("clearFormBtn").addEventListener("click", clearForm);
       $("deleteCardBtn").addEventListener("click", deleteCardByTerm);
+
       $("exportBtn").addEventListener("click", exportJSON);
       $("importBtn").addEventListener("click", () => $("importFile").click());
       $("importFile").addEventListener("change", (e) => {
@@ -1368,7 +1397,7 @@
         e.target.value = "";
       });
 
-      // keyboard shortcuts (flashcards only)
+      // Keyboard shortcuts (Flashcards)
       window.addEventListener("keydown", (e) => {
         const active = document.querySelector(".tab.active")?.dataset.view;
         if(active !== "flashcards") return;
@@ -1384,7 +1413,6 @@
           $("knownToggle").checked = val;
           renderFlashcard();
           renderManage();
-          renderQuestionsGame(false);
         }
       });
     }
@@ -1395,15 +1423,22 @@
     (function init(){
       loadAll();
       populateCategorySelects();
+
       $("studyCategory").value = "all";
       $("studyScope").value = "all";
+
+      computeFiltered();
+
+      // Questions uses ALL terms
+      initQOrder();
 
       updateBadges();
       bindEvents();
       setView("flashcards");
       renderManage();
-      renderQuestionsGame(true);
+      renderQuestions(true);
     })();
   </script>
 </body>
 </html>
+
